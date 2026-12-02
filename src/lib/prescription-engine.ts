@@ -149,11 +149,40 @@ export interface RenderedParagraph {
  * Divide o conteúdo em páginas que respeitam fielmente a altura útil da área interna,
  * garantindo que nunca quebre uma linha ao meio.
  */
+/**
+ * Métricas de medição usadas na paginação. O padrão (prévia e PDF) é o motor original;
+ * a impressão no timbrado passa as métricas do HTML que realmente é impresso.
+ */
+export interface PaginationMetrics {
+  fontSize: number
+  headerFontSize: number
+  fontFamily: string
+  lineHeight: number
+  headerLineHeight: number
+  blankLineHeight: number
+  spaceAfter: number
+  headerSpaceAfter: number
+  bulletIndent: number
+}
+
+const DEFAULT_PAGINATION_METRICS: PaginationMetrics = {
+  fontSize: 18,
+  headerFontSize: 22,
+  fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+  lineHeight: 26,
+  headerLineHeight: 30,
+  blankLineHeight: 18,
+  spaceAfter: 8,
+  headerSpaceAfter: 14,
+  bulletIndent: 28,
+}
+
 export function paginatePrescriptionContent(
   ctx: CanvasRenderingContext2D,
   content: string,
   availableWidth: number,
   availableHeight: number,
+  metrics: PaginationMetrics = DEFAULT_PAGINATION_METRICS,
 ): RenderedParagraph[][] {
   const parsed = parseContentToLines(content)
   const paragraphs: RenderedParagraph[] = []
@@ -163,19 +192,18 @@ export function paginatePrescriptionContent(
       // Linha em branco
       paragraphs.push({
         lines: [{ text: '' }],
-        lineHeight: 18,
-        spaceAfter: 8,
+        lineHeight: metrics.blankLineHeight,
+        spaceAfter: metrics.spaceAfter,
       })
       continue
     }
 
     const isHeader = !!p.isHeader
-    const fontSize = isHeader ? 22 : 18
-    const fontFamily =
-      'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+    const fontSize = isHeader ? metrics.headerFontSize : metrics.fontSize
+    const fontFamily = metrics.fontFamily
     ctx.font = `${p.isBold || isHeader ? 'bold ' : ''}${p.isItalic ? 'italic ' : ''}${fontSize}px ${fontFamily}`
 
-    const indentWidth = p.isBullet ? 28 : 0
+    const indentWidth = p.isBullet ? metrics.bulletIndent : 0
     const textMaxWidth = availableWidth - indentWidth
     const wrappedStrings = wrapLine(ctx, p.text, textMaxWidth)
 
@@ -189,8 +217,8 @@ export function paginatePrescriptionContent(
 
     paragraphs.push({
       lines: renderedLines,
-      lineHeight: isHeader ? 30 : 26,
-      spaceAfter: isHeader ? 14 : 8,
+      lineHeight: isHeader ? metrics.headerLineHeight : metrics.lineHeight,
+      spaceAfter: isHeader ? metrics.headerSpaceAfter : metrics.spaceAfter,
     })
   }
 
@@ -553,9 +581,11 @@ export async function printPrescriptionDocument(pageCanvases: HTMLCanvasElement[
             height: 100%;
             background: #ffffff;
           }
+          /* Folha A4 com 3mm de folga abaixo da altura da @page (evita transbordo para outra folha por arredondamento) */
           .page-container {
-            width: 100vw;
-            height: 100vh;
+            width: 210mm;
+            height: calc(297mm - 3mm);
+            overflow: hidden;
             page-break-inside: avoid;
             display: flex;
             align-items: center;
@@ -567,11 +597,7 @@ export async function printPrescriptionDocument(pageCanvases: HTMLCanvasElement[
           @media print {
             html, body {
               width: 210mm;
-              height: 297mm;
-            }
-            .page-container {
-              width: 210mm;
-              height: 297mm;
+              height: calc(297mm - 3mm);
             }
           }
           .page-img {
@@ -649,11 +675,26 @@ export async function printPrescriptionOnlyText(
   const measureCtx = measureCanvas.getContext('2d')
   if (!measureCtx) throw new Error('Não foi possível inicializar contexto de medição')
 
+  // Métricas do HTML impresso no timbrado (fonte 13px, linha 19px, espaçamento 5px),
+  // para que a quebra de página corresponda ao que realmente sai na folha.
+  const TIMBRADO_TEXT_METRICS: PaginationMetrics = {
+    fontSize: 13,
+    headerFontSize: 14,
+    fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+    lineHeight: 19,
+    headerLineHeight: 25,
+    blankLineHeight: 19,
+    spaceAfter: 5,
+    headerSpaceAfter: 5,
+    bulletIndent: 14,
+  }
+
   const pagesParagraphs = paginatePrescriptionContent(
     measureCtx,
     data.content || 'Sem prescrição informada.',
     availableWidthPx,
     contentUsableHeightPx,
+    TIMBRADO_TEXT_METRICS,
   )
 
   const totalPages = pagesParagraphs.length
@@ -771,7 +812,7 @@ export async function printPrescriptionOnlyText(
           }
           html, body {
             width: 200mm;
-            height: 285mm;
+            height: 282mm;
             background: #ffffff;
             font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             color: #0f172a;
@@ -779,7 +820,7 @@ export async function printPrescriptionOnlyText(
           .sheet {
             position: relative;
             width: 200mm;
-            height: 285mm;
+            height: 282mm;
             page-break-inside: avoid;
             background: transparent;
             overflow: hidden;
